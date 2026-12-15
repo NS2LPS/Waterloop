@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liquéfacteur · Suivi des mesures</title>
+  <link rel="stylesheet" href="/static/style.css?v=3">
+  <script defer src="/plotly.js"></script>
+  <script defer src="/static/dashboard.js?v=3"></script>
+</head>
+<body>
+<header><div class="frame bar">
+  <a class="brand" href="/"><svg width="37" height="37" viewBox="0 0 42 42" aria-hidden="true"><rect width="42" height="42" rx="12" fill="#5be0cb"/><path d="M21 7C17 14 11 20 11 25a10 10 0 0 0 20 0C31 20 25 14 21 7Z" stroke="#103144" stroke-width="2.5" fill="none"/><path d="M12 24Q17 20 21 24T30 24" fill="none" stroke="#103144" stroke-width="2.5"/></svg>Liquéfacteur</a>
+  <nav><a href="/">Supervision</a><a href="/alarmes">Alarmes</a><a href="/archive">Archives</a></nav>
+  <div id="clock">Heure de Paris</div>
+</div></header>
+<main class="frame">
+  <div class="line heading">
+    <h1 id="title">Vue d’ensemble</h1>
+    <div class="line tools"><span id="demo" hidden>Seuils de démonstration</span><span id="notify"></span></div>
+  </div>
+  <div id="error" role="alert" hidden></div>
+  <section id="summary" class="box" hidden aria-live="polite">
+    <h2 id="summary-title"></h2><p id="summary-text"></p>
+  </section>
+  <section id="cards" aria-label="Dernières mesures"></section>
+  <form id="filters" class="box" hidden>
+    <label>Capteur<select id="sensor"><option value="">Tous les capteurs</option></select></label>
+    <label>Début · Paris<input type="datetime-local" id="start" required></label>
+    <label>Fin · Paris<input type="datetime-local" id="end" required></label>
+    <button id="submit" type="submit">Afficher</button>
+    <div class="quick"><button type="button" data-days="1">24 h</button><button type="button" data-days="7">7 j</button><button type="button" data-days="30">30 j</button></div>
+  </form>
+  <section id="chart" class="box chart">
+    <div class="line chart-head">
+      <div><h2 id="chart-title">Dernières 24 heures</h2><p id="subtitle"></p></div>
+      <button id="reset" type="button" class="light">Réinitialiser le zoom</button>
+    </div>
+    <div id="graph" aria-label="Courbes des mesures"></div>
+    <div class="line chart-foot"><span id="info" role="status">Chargement des mesures…</span><span>Heure de Paris</span></div>
+  </section>
+  <section id="log" class="box">
+    <div class="line"><h2 id="log-title">Journal des alarmes</h2><a id="open-log" href="/alarmes">Voir toutes les alarmes →</a>
+      <div id="event-choice" class="line" hidden>
+      <label>Période<select id="period">
+        <option value="1">Dernières 24 heures</option>
+        <option value="7">7 derniers jours</option>
+        <option value="30">30 derniers jours</option>
+        <option value="365">365 derniers jours</option>
+        <option value="0">Toutes les dates</option>
+      </select></label>
+      <label>Événement ou capteur<select id="event-filter">
+        <option value="">Tous les événements</option>
+        <option value="alarm">Dépassements confirmés</option>
+        <option value="retour">Retours à la normale</option>
+      </select></label>
+      <button id="refresh-log" type="button">Actualiser</button>
+      </div></div>
+    <p id="log-info" class="hint" hidden aria-live="polite"></p>
+    <div id="events"></div>
+    <div id="paging" class="line" hidden>
+      <button type="button" id="prev">← Précédente</button>
+      <span id="page-number"></span>
+      <button type="button" id="next">Suivante →</button>
+    </div>
+  </section>
+</main>
+</body></html>

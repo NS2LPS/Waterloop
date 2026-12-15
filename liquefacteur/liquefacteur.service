@@ -1,0 +1,15 @@
+[Unit]
+Description=Supervision du liquefacteur
+After=network-online.target mysql.service mariadb.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=estev
+WorkingDirectory=/home/estev/waterloop/liquefacteur
+ExecStart=/home/estev/waterloop/.venv/bin/python3 -B /home/estev/waterloop/liquefacteur/liquefacteur_app.py
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

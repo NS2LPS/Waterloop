@@ -1,0 +1,7 @@
+liquefacteur.env
+__pycache__/
+*.pyc
+*.sqlite*
+*.exe
+windows/journal/
+windows/destination.txt
