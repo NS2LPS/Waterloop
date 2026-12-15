@@ -11,7 +11,7 @@ import httpx
 from configuration import Settings
 from parametres import Sensor
 
-URL = "https://remote-dashboard.waterloop-liquefier.workers.dev/api/liquefier/data"
+URL = "https://remote-dashboard.lps-monitoring.workers.dev/api/liquefier/data"
 EXPECTED_UNITS = {"PT612": "bar", "LT607": "%", "PT120": "bar"}
 TIMEOUT = 10
 logger = logging.getLogger("uvicorn.error")
