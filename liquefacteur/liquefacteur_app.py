@@ -1,9 +1,10 @@
 """Lancement depuis ce dossier avec python liquefacteur_app.py."""
+import asyncio
 import json
 import logging
 import threading
 import time
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from plotly.offline import get_plotlyjs
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
 
 from configuration import PARIS, Settings, load_settings
+from publication import Publisher
 from stockage import MySQL, Store, rule_key
 
 WEB = Path(__file__).parent / "web"
@@ -109,14 +111,25 @@ def create_app(cfg: Settings, db=None, background=True):
         store = Store(cfg, db if db is not None else MySQL(cfg))
         store.initialize()
         api.state.store = store
+        api.state.publisher = None
+        publishing = None
         stop = threading.Event()
         worker = threading.Thread(target=maintenance, args=(store, stop), daemon=True)
         if background:
             worker.start()
+            if cfg.publish_token.get_secret_value().strip():
+                api.state.publisher = Publisher(cfg)
+                publishing = asyncio.create_task(api.state.publisher.run())
+            else:
+                logger.warning("Publication Cloudflare désactivée, PUBLISH_TOKEN absent")
         try:
             yield
         finally:
             stop.set()
+            if publishing is not None:
+                publishing.cancel()
+                with suppress(asyncio.CancelledError):
+                    await publishing
             if background:
                 worker.join(timeout=10)
 
@@ -153,6 +166,8 @@ def create_app(cfg: Settings, db=None, background=True):
             raise HTTPException(400, "Capteur inconnu")
         now = api.state.store.insert(tag, payload.value, payload.qualite_opc,
                                      iso(payload.horodatage_opc_utc), iso(payload.lecture_utc))
+        if api.state.publisher is not None:
+            api.state.publisher.submit(sensors[tag], payload.value)
         return {"status": "ok", "timestamp": now, "sensor": tag, "value": str(payload.value)}
 
     @api.get("/api/status")

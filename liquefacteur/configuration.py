@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from parametres import Sensor, load_sensors
 
 from dotenv import dotenv_values
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 ROOT = Path(__file__).resolve().parent
 PARIS = ZoneInfo("Europe/Paris")
@@ -26,6 +26,8 @@ class Settings(BaseModel):
     stale_seconds: int = Field(300, ge=60)
     confirmation_count: int = Field(2, ge=1)
     recovery_minutes: int = Field(0, ge=0)
+    publish_token: SecretStr = Field(default=SecretStr(""), repr=False, exclude=True)
+    publish_seconds: int = Field(30, ge=1, le=120)
     ntfy_server: str = ""
     ntfy_topic: str = Field("", repr=False)
     ntfy_priority: str = Field("urgent", pattern="^(min|low|default|high|urgent)$")
@@ -58,5 +60,6 @@ def load_settings(root=ROOT):
         if name.startswith("LIQUEFACTEUR_"):
             key = name.removeprefix("LIQUEFACTEUR_").lower()
             args[key] = value
+    args["publish_token"] = SecretStr((variables.get("PUBLISH_TOKEN") or "").strip())
     args["sensors"] = load_sensors(root / "parametres.json")
     return Settings(**args)

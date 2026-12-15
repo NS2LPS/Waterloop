@@ -1,1 +1,0 @@
-http://serveur:8082/api/data

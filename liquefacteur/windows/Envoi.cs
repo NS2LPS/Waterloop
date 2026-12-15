@@ -3,7 +3,9 @@
 // Seule lecture de donnees : IOPCSyncIO.Read(OPC_DS_CACHE).
 using System;
 using System.Globalization;
+#if !ENVOI_AUTO
 using System.ServiceProcess;
+#endif
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
@@ -252,18 +254,24 @@ class Lecture {
         }
     }
 
-    static bool serviceMode;
+    static bool serviceMode = false;
     static readonly object logLock=new object();
     static void Log(string message) {
+#if !ENVOI_AUTO
         if (!serviceMode) Console.WriteLine(message);
+#endif
         lock(logLock) {
             try {
                 Directory.CreateDirectory("journal");
                 DateTime now=DateTime.Now;
                 File.AppendAllText("journal/emetteur-"+now.ToString("yyyyMMdd",inv)+".log",
                     now.ToString("yyyy-MM-dd HH:mm:ss",inv)+" "+message+Environment.NewLine,Encoding.UTF8);
+#if ENVOI_AUTO
+            } catch (Exception) {
+#else
             } catch (Exception e) {
                 if (!serviceMode) Console.Error.WriteLine("Journal indisponible : "+e.Message);
+#endif
             }
         }
     }
@@ -308,6 +316,30 @@ class Lecture {
         return 0;
     }
 
+#if ENVOI_AUTO
+    // Le Planificateur peut garder l'argument 3 de la version console.
+    [MTAThread]
+    static int Main(string[] args) {
+        try {
+            Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
+            if (IntPtr.Size!=4 || Marshal.SizeOf(typeof(ItemDef))!=28)
+                throw new InvalidOperationException("Compilation 32 bits requise.");
+            if (args.Length==1 && args[0]=="--check") {
+                Configure(true);
+                Log("Configuration valide : "+String.Join(", ",tags));
+                return 0;
+            }
+            if (args.Length>1 || (args.Length==1 && args[0]!="3"))
+                throw new ArgumentException("EnvoiAuto.exe [3|--check]");
+            Uri destination=Configure(true);
+            using (Mutex reservation=Reserve())
+                return RunCycles(destination,true);
+        } catch(Exception e) {
+            Log("Erreur de demarrage : "+Error(e));
+            return 1;
+        }
+    }
+#else
     sealed class CollecteService : ServiceBase {
         Thread worker;
         Uri destination;
@@ -385,4 +417,5 @@ class Lecture {
             return 1;
         }
     }
+#endif
 }

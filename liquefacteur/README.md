@@ -124,6 +124,21 @@ Le PC envoie un POST JSON par capteur vers `/api/data`. L’API accepte les rep�
 
 La réponse HTTP 200 confirme l’insertion. Le code 400 indique un capteur inconnu, 422 une mesure invalide et 503 une indisponibilité de la base. Le serveur utilise l’heure de réception pour les courbes et la fraîcheur. Une valeur OPC inchangée peut conserver une date plus ancienne. Les horodatages d’origine restent accessibles dans la base et dans l’infobulle de la ligne de réception. L’affichage suit l’heure de Paris.
 
+## Publication sur Cloudflare
+
+Le serveur Linux peut transmettre les nouvelles mesures au [tableau de bord public du liquéfacteur](https://remote-dashboard.waterloop-liquefier.workers.dev/liquefier). Le PC Windows conserve son adresse locale et sa configuration. Les mesures et leurs heures de réception publiées sont accessibles sans authentification.
+
+1. Déployer ensemble `liquefacteur_app.py`, `publication.py`, `configuration.py` et `requirements.txt`. Dans le dossier `liquefacteur`, exécuter `../.venv/bin/python3 -m pip install -r requirements.txt` pour installer notamment `httpx`.
+2. Définir `PUBLISH_TOKEN` dans l’environnement du service Linux ou dans son fichier privé `liquefacteur.env`. Le service donne priorité à l’environnement. Garder ce jeton hors du dépôt, du navigateur et du PC Windows. Sans jeton, le serveur journalise un avertissement et poursuit la collecte locale.
+3. Régler si besoin `LIQUEFACTEUR_PUBLISH_SECONDS` dans `liquefacteur.env` entre 1 et 120 secondes. La valeur par défaut est 30. Redémarrer le service Linux et conserver un seul processus.
+4. Après le premier envoi réussi de chaque repère, le serveur relit [les mesures publiques](https://remote-dashboard.waterloop-liquefier.workers.dev/api/liquefier/data) sans jeton. Chercher « Publication Cloudflare vérifiée » dans le journal du service. Le contrôle porte sur les valeurs, la présence de `received_at` et l’état de PT612. Un échec de lecture ne provoque aucune réémission du lot accepté.
+
+Seuls PT612 (bar), LT607 (%) et PT120 (bar) sont transmis. Chaque clé courte contient `value` et, si la surveillance est activée, `alarm`. Le booléen correspond au voyant rouge dès le dépassement d’un seuil dans `parametres.json`, même avant confirmation pour ntfy. **Les seuils livrés sont des exemples et s’appliquent aussi à la publication en mode démonstration.** En l’absence de règle active, PT612 est omis et les autres capteurs concernés sont envoyés comme nombres seuls.
+
+Si le Worker refuse le lot avec HTTP 400 ou 422, un seul nouvel essai conserve l’alarme PT612 et envoie LT607 et PT120 comme nombres. En cas de succès, ce mode reste actif jusqu’au redémarrage du service et un avertissement indique quelles alarmes sont omises. Pour retenter les trois alarmes après mise à jour du Worker, redémarrer le service.
+
+La publication fonctionne sans navigateur après validation et écriture MySQL. Un seul envoi a lieu à la fois, avec un délai maximal de 10 secondes par requête. Chaque période regroupe les dernières lectures reçues, même si leur valeur est inchangée. À la cadence actuelle du PC, un nouveau jeu de mesures arrive chaque minute. Aucun envoi à vide ni relecture de l’historique. En cas de panne, les essais sont espacés en tenant compte de `Retry-After`. Une nouvelle lecture remplace celle en attente pour le même repère. Les mesures non transmises sont conservées en mémoire au plus trois minutes, ou moins si `LIQUEFACTEUR_STALE_SECONDS` est inférieur.
+
 ## Pages
 
 - **Supervision** sur `/` présente les dernières valeurs et les courbes des 24 dernières heures. Actualisation toutes les 30 secondes. Chaque série possède sa propre échelle. Les intervalles vides interrompent la courbe.
@@ -148,6 +163,6 @@ Pour activer les notifications, remplacer les limites de démonstration par des 
 
 ## Tests
 
-Dans un environnement avec les dépendances et `httpx`, lancer `python -m unittest discover -s tests -v`. Les tests isolent les données dans SQLite en mémoire, adaptent le dialecte SQL et simulent ntfy. Ils ne contactent pas les installations réelles.
+Dans un environnement avec les dépendances, lancer `python -m unittest discover -s tests -v`. Les tests isolent les données dans SQLite en mémoire, adaptent le dialecte SQL et simulent ntfy et le Worker Cloudflare. Ils ne contactent pas les installations réelles.
 
 La commande `node tests/test_dashboard.cjs` vérifie séparément le tri, la pagination, les filtres et les courbes avec une interface simulée. Elle nécessite Node.js 18 ou ultérieur uniquement pour ce test.
