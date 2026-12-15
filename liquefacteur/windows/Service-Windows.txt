@@ -1,0 +1,98 @@
+﻿Émetteur PcVue du liquéfacteur pour Windows 7
+============================================
+
+Copier le contenu du dossier windows dans C:\PcVueLiquefacteur.
+Conserver ensemble Envoi.exe, Envoi.exe.config, emetteur.ini et destination.txt.
+L'exécutable x86 utilise le .NET Framework déjà présent. Aucun lanceur
+tiers n'est nécessaire pour l'enregistrer comme service Windows.
+
+Le programme lit les valeurs du cache OPC DA de SV.OPCDAServer.1.
+Il ne commande pas l'automate. Les envois HTTP utilisent l'URL de
+destination.txt et les seuls repères configurés dans emetteur.ini.
+
+1. Vérifications avant le démarrage du service
+
+Dans une invite de commandes cmd.exe, avec PcVue en fonctionnement,
+exécuter chaque commande séparément depuis le dossier de l'émetteur.
+
+    cd /d C:\PcVueLiquefacteur
+    Envoi.exe --check
+    Envoi.exe 1
+
+La première commande de l'émetteur vérifie les fichiers et l'écriture
+dans journal, sans lire OPC ni contacter le serveur. Le mode 1 lit
+PcVue une fois sans transmettre les mesures. Vérifier les trois valeurs.
+Le mode 2 effectue un envoi réel unique si un essai est souhaité.
+
+2. Service Windows natif
+
+Nom du service       PcVueLiquefacteur
+Chemin               C:\PcVueLiquefacteur\Envoi.exe
+Arguments            aucun (ou --service)
+Période              une lecture toutes les 60 secondes
+
+Le programme sans argument attend un lancement par le gestionnaire
+de services de Windows. Ne pas le lancer par double-clic pour un essai.
+Si le service existe déjà, ne pas en créer un second.
+
+Pour un nouveau service, ouvrir cmd.exe en administrateur. Les lignes
+suivantes supposent que le dossier est à l'emplacement indiqué et
+utilisent le compte intégré Service local pour un premier essai.
+Le droit de modification concerne uniquement le dossier journal.
+
+    cd /d C:\PcVueLiquefacteur
+    if not exist journal mkdir journal
+    icacls journal /grant "*S-1-5-19:(OI)(CI)M"
+    sc.exe create PcVueLiquefacteur binPath= "C:\PcVueLiquefacteur\Envoi.exe" start= demand obj= "NT AUTHORITY\LocalService" DisplayName= "Mesures PcVue du liquefacteur"
+
+Choisir dans services.msc, onglet Connexion, le compte autorisé à lire
+le serveur OPC si Service local ne convient pas. Le compte retenu doit
+pouvoir lire le dossier et modifier son sous-dossier journal. Laisser
+le programme et ses fichiers de configuration sous contrôle administrateur.
+
+3. Mise en service et contrôle
+
+Le démarrage déclenche immédiatement une collecte et des envois réels.
+
+    sc.exe start PcVueLiquefacteur
+    sc.exe query PcVueLiquefacteur
+
+Vérifier journal\mesures-AAAAMMJJ.csv et l'horodatage des trois capteurs
+sur la page Supervision pendant au moins deux cycles. Chaque envoi accepté
+porte la mention OK. L'état RUNNING seul ne confirme pas la lecture OPC.
+Après validation, pour démarrer le service à chaque démarrage du PC,
+utiliser la commande suivante.
+
+    sc.exe config PcVueLiquefacteur start= delayed-auto
+
+Pour arrêter le service avant de modifier les fichiers ou le programme,
+utiliser la commande suivante et attendre l'état STOPPED.
+
+    sc.exe stop PcVueLiquefacteur
+
+4. Si un gestionnaire tiers lance un programme console
+
+Uniquement dans ce cas, choisir Envoi.exe avec l'argument 3 pour la
+collecte continue. Ne pas cumuler cette méthode avec le service natif.
+Dans une console, Ctrl+C arrête le mode 3.
+
+5. Diagnostic
+
+Le fichier journal\emetteur-AAAAMMJJ.log contient les démarrages, les
+arrêts et les erreurs. Les CSV quotidiens sont conservés localement.
+Prévoir leur rotation selon la place disponible. Le programme réessaie
+au cycle suivant si PcVue ou le serveur web est temporairement indisponible.
+Il ne rejoue pas les anciennes valeurs.
+
+Si la lecture fonctionne en mode 1 mais échoue en service, vérifier
+l'accès OPC sous le compte du service et la disponibilité du projet
+PcVue dans la session 0. Une ouverture de session avec le même compte
+ne garantit pas l'accès au même serveur OPC. Si PcVue exige une session
+interactive, utiliser à la place une tâche à l'ouverture de cette
+session avec Envoi.exe 3. Ne pas activer l'interaction avec le Bureau.
+
+Documentation Microsoft
+https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/sc-create
+https://learn.microsoft.com/en-us/windows/win32/services/interactive-services
+https://learn.microsoft.com/en-us/windows/win32/services/localservice-account
+https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/icacls

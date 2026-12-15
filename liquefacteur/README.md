@@ -97,6 +97,12 @@ Les mesures de plus de quatre jours passent en archive par lots de 2 000, au dé
 
 ## Émission depuis le PC Windows 7
 
+### Exécutable et service Windows
+
+Avec le paquet précompilé, conserver ensemble `Envoi.exe`, `Envoi.exe.config`, `emetteur.ini` et `destination.txt`. Vérifier les fichiers avec `Envoi.exe --check`, puis lancer `Envoi.exe 1` pour une lecture locale. Le service natif `PcVueLiquefacteur` lance le binaire sans argument. Pour un gestionnaire tiers qui lance un programme console, utiliser uniquement le mode `Envoi.exe 3`. Voir [le guide du service](windows/Service-Windows.txt) pour les commandes, les droits et la validation de la collecte. Le démarrage du service lance les envois réels.
+
+### Compilation depuis les sources et menu de test
+
 1. Copier le dossier `windows` sur le PC dans un emplacement où le compte courant peut écrire. Laisser PcVue ouvert.
 2. Vérifier `emetteur.ini`. Si `destination.txt` est absent, copier `destination.exemple.txt` sous ce nom. Y écrire l’URL complète du serveur Linux, par exemple `http://mon-serveur:8082/api/data`. Le nom générique `serveur` est refusé pour éviter un envoi involontaire. Ne pas utiliser localhost sur ce PC.
 3. Double-cliquer sur `Lancer.cmd`. Le lanceur compile `Envoi.cs` en 32 bits avec le compilateur .NET Framework 4.x ou 2.0 déjà présent. Le mode 1 fait une lecture locale. Le mode 2 effectue un envoi ponctuel. Vérifier le résultat sur la page Supervision. Le mode 3 répète le cycle toutes les 60 secondes. Ctrl+C l’arrête. Pour un lancement ultérieur, utiliser `Envoi.exe 3` depuis ce dossier après démarrage de PcVue.

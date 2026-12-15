@@ -3,6 +3,7 @@
 // Seule lecture de donnees : IOPCSyncIO.Read(OPC_DS_CACHE).
 using System;
 using System.Globalization;
+using System.ServiceProcess;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Runtime.InteropServices;
@@ -184,7 +185,7 @@ class Lecture {
                 csv.WriteLine(row);
             }
         } catch (Exception e) {
-            Console.WriteLine("Journal local indisponible : "+Error(e));
+            Log("Journal local indisponible : "+Error(e));
         }
     }
 
@@ -208,21 +209,24 @@ class Lecture {
             int[] handles=new int[ids.Length];
             bool[] ready=new bool[ids.Length];
             for (int i=0;i<ids.Length;i++) {
+                if (stop.WaitOne(0,false)) return 0;
                 try { handles[i]=Add(items,i); ready[i]=true; }
-                catch(Exception e) { Console.WriteLine(ids[i]+" indisponible : "+Error(e)); }
+                catch(Exception e) { Log(ids[i]+" indisponible : "+Error(e)); }
             }
             if (stop.WaitOne((int)Math.Min(15000L,Math.Max(3000L,2L*rate)),false)) return 0;
             int sent=0;
             string[] values=new string[ids.Length], times=new string[ids.Length], stamps=new string[ids.Length];
             int[] qualities=new int[ids.Length];
             for (int i=0;i<ids.Length;i++) {
+                if (stop.WaitOne(0,false)) return 0;
                 times[i]=DateTime.UtcNow.ToString("o",inv);
                 qualities[i]=-1;
                 if(!ready[i]) continue;
                 try { values[i]=ReadCache(reader,handles[i],out qualities[i],out stamps[i]); }
-                catch(Exception e) { Console.WriteLine(ids[i]+" erreur de lecture : "+Error(e)); }
+                catch(Exception e) { Log(ids[i]+" erreur de lecture : "+Error(e)); }
             }
             for (int i=0;i<ids.Length;i++) {
+                if (stop.WaitOne(0,false)) return 0;
                 string tag=tags[i];
                 string state=ready[i]?"lecture_invalide":"ajout_impossible";
                 string value=values[i] ?? "";
@@ -232,7 +236,8 @@ class Lecture {
                         Post(destination, tag, value, qualities[i], times[i], stamps[i]);
                     if(state=="OK" || state=="sans_envoi") sent++;
                 }
-                Console.WriteLine(times[i]+" "+tag+" "+value+" "+unit+" : "+state);
+                if (!serviceMode || state!="OK")
+                    Log(times[i]+" "+tag+" "+value+" "+unit+" : "+state);
                 Save(times[i]+";"+ids[i]+";"+value.Replace('.',',')+";"+unit+";"+
                     (qualities[i]<0?"":qualities[i].ToString(inv))+";"+stamps[i]+";"+state);
             }
@@ -241,57 +246,143 @@ class Lecture {
             if (group!=null && Marshal.IsComObject(group)) Marshal.FinalReleaseComObject(group);
             if (added) {
                 try { Check(server.RemoveGroup(handle,0)); }
-                catch(Exception e) { Console.WriteLine("Fermeture du groupe : "+Error(e)); }
+                catch(Exception e) { Log("Fermeture du groupe : "+Error(e)); }
             }
             if (app!=null && Marshal.IsComObject(app)) Marshal.FinalReleaseComObject(app);
         }
     }
 
+    static bool serviceMode;
+    static readonly object logLock=new object();
+    static void Log(string message) {
+        if (!serviceMode) Console.WriteLine(message);
+        lock(logLock) {
+            try {
+                Directory.CreateDirectory("journal");
+                DateTime now=DateTime.Now;
+                File.AppendAllText("journal/emetteur-"+now.ToString("yyyyMMdd",inv)+".log",
+                    now.ToString("yyyy-MM-dd HH:mm:ss",inv)+" "+message+Environment.NewLine,Encoding.UTF8);
+            } catch (Exception e) {
+                if (!serviceMode) Console.Error.WriteLine("Journal indisponible : "+e.Message);
+            }
+        }
+    }
+
+    static Uri Configure(bool send) {
+        Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
+        LoadSensors();
+        Directory.CreateDirectory("journal");
+        using (FileStream test=new FileStream("journal/emetteur-"+DateTime.Now.ToString("yyyyMMdd",inv)+".log",
+                    FileMode.Append,FileAccess.Write,FileShare.ReadWrite)) {}
+        if (!send) return null;
+        Uri destination;
+        string url=File.ReadAllText("destination.txt").Trim();
+        if (!Uri.TryCreate(url,UriKind.Absolute,out destination) ||
+            destination.Scheme!="http" || destination.Host=="serveur" ||
+            destination.AbsolutePath!="/api/data" || destination.Query!="" ||
+            destination.UserInfo!="" || destination.Fragment!="")
+            throw new FormatException("Renseignez destination.txt avec http://nom-du-serveur:8082/api/data");
+        return destination;
+    }
+
+    // Le nom global empeche les doubles envois depuis le service et une session RDP.
+    static Mutex Reserve() {
+        bool created;
+        Mutex mutex=new Mutex(false,@"Global\CollectePcVueLiquefacteur",out created);
+        if (created) return mutex;
+        mutex.Close();
+        throw new InvalidOperationException("Une autre collecte est deja active.");
+    }
+
+    static int RunCycles(Uri destination, bool repeat) {
+        Log("Debut de la collecte : "+String.Join(", ",tags));
+        int sent=0;
+        while (!stop.WaitOne(0,false)) {
+            System.Diagnostics.Stopwatch timer=System.Diagnostics.Stopwatch.StartNew();
+            try { sent=Cycle(destination); }
+            catch(Exception e) { sent=0; Log("Erreur de collecte : "+Error(e)); }
+            if (!repeat) return sent==ids.Length ? 0 : 3;
+            if (stop.WaitOne((int)Math.Max(1000L,60000L-timer.ElapsedMilliseconds),false)) break;
+        }
+        Log("Collecte arretee.");
+        return 0;
+    }
+
+    sealed class CollecteService : ServiceBase {
+        Thread worker;
+        Uri destination;
+        Mutex reservation;
+        public CollecteService() {
+            ServiceName="PcVueLiquefacteur";
+            CanStop=true;
+            CanShutdown=true;
+            AutoLog=true;
+        }
+        protected override void OnStart(string[] args) {
+            try {
+                destination=Configure(true);
+                reservation=Reserve();
+                stop.Reset();
+                worker=new Thread(Collect);
+                worker.IsBackground=true;
+                worker.SetApartmentState(ApartmentState.MTA);
+                worker.Start();
+            } catch(Exception e) {
+                if (reservation!=null) { reservation.Close(); reservation=null; }
+                Log("Demarrage impossible : "+Error(e));
+                throw;
+            }
+        }
+        void Collect() {
+            RunCycles(destination,true);
+        }
+        protected override void OnStop() {
+            stop.Set();
+            if (worker!=null && !worker.Join(18000))
+                Log("Delai d'arret depasse, verification OPC necessaire.");
+            if (reservation!=null) { reservation.Close(); reservation=null; }
+        }
+        protected override void OnShutdown() { OnStop(); }
+    }
+
     [MTAThread]
     static int Main(string[] args) {
-        if (IntPtr.Size!=4 || Marshal.SizeOf(typeof(ItemDef))!=28) {
-            Console.WriteLine("Compilation 32 bits requise."); return 1;
-        }
-        Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
-        try { LoadSensors(); }
-        catch(Exception e) {
-            Console.WriteLine("Lecture impossible de emetteur.ini : "+e.Message);
-            return 1;
-        }
-        Console.WriteLine("Mesures : "+String.Join(", ",tags));
-        Console.WriteLine("1 - Lecture locale sans envoi");
-        Console.WriteLine("2 - Lire et envoyer une fois");
-        Console.WriteLine("3 - Lire et envoyer chaque minute (Ctrl+C pour quitter)");
-        string mode=args.Length==1 ? args[0] : Console.ReadLine();
-        if (mode!="1" && mode!="2" && mode!="3") return 1;
-        Uri destination=null;
-        if (mode!="1") {
-            string url=File.Exists("destination.txt")?File.ReadAllText("destination.txt").Trim():"";
-            if (!Uri.TryCreate(url,UriKind.Absolute,out destination) ||
-                destination.Scheme!="http" || destination.Host=="serveur" ||
-                destination.AbsolutePath!="/api/data" || destination.Query!="" ||
-                destination.UserInfo!="" || destination.Fragment!="") {
-                Console.WriteLine("Renseignez destination.txt avec http://nom-du-serveur:8082/api/data");
+        string mode=args.Length==0 ? "--service" : args[0];
+        if (args.Length>1) return 1;
+        serviceMode=mode=="--service";
+        try {
+            Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
+            if (IntPtr.Size!=4 || Marshal.SizeOf(typeof(ItemDef))!=28)
+                throw new InvalidOperationException("Compilation 32 bits requise.");
+            if (serviceMode) {
+                using (CollecteService service=new CollecteService()) ServiceBase.Run(service);
+                return 0;
+            }
+            if (mode=="--menu") {
+                Console.WriteLine("1 - Lecture locale sans envoi");
+                Console.WriteLine("2 - Lire et envoyer une fois");
+                Console.WriteLine("3 - Lire et envoyer chaque minute (Ctrl+C pour quitter)");
+                mode=Console.ReadLine();
+            }
+            if (mode!="1" && mode!="2" && mode!="3" && mode!="--check") {
+                Console.Error.WriteLine("Envoi.exe [--service|--check|--menu|1|2|3]");
                 return 1;
             }
-            Console.WriteLine("Destination : "+destination.AbsoluteUri);
-        }
-        Console.CancelKeyPress+=delegate(object sender, ConsoleCancelEventArgs e) {
-            e.Cancel=true; stop.Set();
-        };
-        bool created;
-        using(Mutex mutex=new Mutex(true,@"Local\CollectePcVueLiquefacteur",out created)) {
-            if(!created) { Console.WriteLine("Collecte deja active dans cette session."); return 2; }
-            int sent=0;
-            do {
-                System.Diagnostics.Stopwatch timer=System.Diagnostics.Stopwatch.StartNew();
-                try { sent=Cycle(destination); }
-                catch(Exception e) { sent=0; Console.WriteLine("Erreur de collecte : "+Error(e)); }
-                if(mode!="3") break;
-                if (stop.WaitOne((int)Math.Max(1000L,60000L-timer.ElapsedMilliseconds),false)) break;
-            } while (!stop.WaitOne(0,false));
-            mutex.ReleaseMutex();
-            return sent==ids.Length ? 0 : 3;
+            Uri destination=Configure(mode!="1");
+            if (mode=="--check") {
+                Console.WriteLine("Configuration valide : "+String.Join(", ",tags)+" vers "+destination.AbsoluteUri);
+                return 0;
+            }
+            using (Mutex reservation=Reserve()) {
+                if (mode=="3" && Environment.UserInteractive)
+                    Console.CancelKeyPress+=delegate(object sender, ConsoleCancelEventArgs e) {
+                        e.Cancel=true; stop.Set();
+                    };
+                return RunCycles(destination,mode=="3");
+            }
+        } catch(Exception e) {
+            Log("Erreur de demarrage : "+Error(e));
+            return 1;
         }
     }
 }

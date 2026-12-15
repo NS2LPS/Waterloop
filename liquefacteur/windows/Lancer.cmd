@@ -9,13 +9,13 @@ if not exist "%CSC%" (
   exit /b 1
 )
 if not exist "destination.txt" copy /-y "destination.exemple.txt" "destination.txt" >nul
-"%CSC%" /nologo /target:exe /platform:x86 /out:"Envoi.exe" "Envoi.cs"
+"%CSC%" /nologo /target:exe /reference:System.ServiceProcess.dll /platform:x86 /out:"Envoi.exe" "Envoi.cs"
 if errorlevel 1 (
   echo Compilation impossible. Verifiez que le programme est ferme.
   pause
   exit /b 1
 )
-"Envoi.exe"
+"Envoi.exe" --menu
 set "RESULT=%ERRORLEVEL%"
 pause
 exit /b %RESULT%
