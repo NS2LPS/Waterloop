@@ -80,4 +80,10 @@ th{font-weight:600;color:var(--muted);font-size:13px}
 .sort{padding:0;min-height:26px;border:0;background:transparent;color:inherit;font-weight:650}
 .sort:hover,th[aria-sort] .sort{color:var(--sea);text-decoration:underline}
 .monitored{margin:24px 0 12px}
+.phone{margin-top:24px;padding-top:16px;border-top:1px solid var(--edge);font-size:14px;line-height:1.6;color:var(--muted);overflow-wrap:anywhere}
+.phone p+p{margin-top:5px}
+.phone strong{color:var(--text);font-weight:650}
+.phone a{color:var(--sea);text-decoration:underline;text-underline-offset:3px}
+.phone a:hover,.phone a:focus-visible{color:var(--text)}
+.phone .qr{white-space:nowrap;font-weight:650}
 @media(max-width:690px){#event-choice,#refresh-log{width:100%}#paging button{padding-inline:7px}}

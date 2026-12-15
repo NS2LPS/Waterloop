@@ -78,6 +78,33 @@ class Tests(unittest.TestCase):
         with patch("stockage.time.time", return_value=ts):
             self.store.insert(tag, value)
 
+    def test_favicon(self):
+        with TestClient(create_app(self.cfg, self.db, False)) as client:
+            for path in ("/", "/archive", "/alarmes"):
+                page = client.get(path).text
+                self.assertIn('rel="icon" href="/static/favicon.svg"', page)
+                self.assertIn('rel="icon" href="/favicon.ico"', page)
+            svg = client.get("/static/favicon.svg")
+            self.assertEqual(svg.headers["content-type"].split(";")[0], "image/svg+xml")
+            self.assertIn("⁴He", svg.text)
+            ico = client.get("/favicon.ico")
+            self.assertEqual(ico.headers["content-type"], "image/x-icon")
+            self.assertTrue(ico.content.startswith(b"\x00\x00\x01\x00"))
+
+    def test_phone_footer(self):
+        dashboard = "https://remote-dashboard.lps-monitoring.workers.dev/liquefier"
+        qr = "/static/liquefier_dashboard_qr.png"
+        with TestClient(create_app(self.cfg, self.db, False)) as client:
+            for path in ("/", "/archive", "/alarmes"):
+                page = client.get(path).text
+                self.assertIn("lps-liquefier-8f4a92", page)
+                self.assertIn(f'href="{dashboard}"', page)
+                self.assertIn(f'href="{qr}" target="_blank"', page)
+            image = client.get(qr)
+            self.assertEqual(image.status_code, 200)
+            self.assertEqual(image.headers["content-type"], "image/png")
+            self.assertTrue(image.content.startswith(b"\x89PNG\r\n\x1a\n"))
+
     def test_api(self):
         with TestClient(create_app(self.cfg, self.db, False)) as client:
             for path in ("/", "/archive", "/alarmes", "/static/dashboard.js", "/static/style.css", "/plotly.js"):

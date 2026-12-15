@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>⁴He · Hélium 4</title>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="14" fill="#102e41" stroke="#fff" stroke-width="3"/>
+  <g fill="#fff" fill-rule="evenodd">
+    <path d="M11.5 15H15v9h1.5v3H15v3h-3.5v-3H5v-2.8Zm0 4.7L8.5 24h3Z"/>
+    <path d="M19.5 22h5v9h8v-9h5v23.5h-5V35.4h-8v10.1h-5Z"/>
+    <path d="M58 38H45c.4 2.7 2.2 4.1 4.9 4.1 2 0 3.5-.7 4.9-2.2l2.8 2.6C55.8 44.8 53.2 46 49.7 46 43.9 46 40 42.2 40 36.6S43.8 27 49.2 27C55 27 58 31.2 58 36.6Zm-13-3.3h8.2c-.3-2.5-1.8-4-4-4s-3.8 1.5-4.2 4Z"/>
+  </g>
+</svg>

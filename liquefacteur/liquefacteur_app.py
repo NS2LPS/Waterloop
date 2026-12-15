@@ -152,6 +152,10 @@ def create_app(cfg: Settings, db=None, background=True):
     def page():
         return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})
 
+    @api.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        return FileResponse(WEB / "favicon.ico", media_type="image/x-icon")
+
     @api.get("/plotly.js", include_in_schema=False)
     def local_plotly():
         return Response(plotly, media_type="application/javascript",
