@@ -12,7 +12,7 @@ from configuration import Settings
 from parametres import Sensor
 
 URL = "https://remote-dashboard.waterloop-liquefier.workers.dev/api/liquefier/data"
-UNITS = {"PT612": "bar", "LT607": "%", "PT120": "bar"}
+EXPECTED_UNITS = {"PT612": "bar", "LT607": "%", "PT120": "bar"}
 TIMEOUT = 10
 logger = logging.getLogger("uvicorn.error")
 
@@ -43,16 +43,22 @@ class Publisher:
         self.failures = 0
         self.legacy = False
         self.verified = set()
-        for tag, unit in UNITS.items():
-            sensor = cfg.sensors.get(tag)
-            if sensor and sensor.unit != unit:
+        self.enabled = {}
+        for tag, sensor in cfg.sensors.items():
+            if not sensor.cloudflare:
+                continue
+            unit = EXPECTED_UNITS.get(tag, sensor.unit)
+            if sensor.unit != unit:
                 logger.warning("Cloudflare ignore %s, unité attendue %s", tag, unit)
-            if tag == "PT612" and sensor and not sensor.alarm:
+                continue
+            if tag == "PT612" and not sensor.alarm:
                 logger.warning("Cloudflare ignore PT612, aucune règle d'alarme active")
+                continue
+            self.enabled[tag] = unit
 
     def submit(self, sensor: Sensor, value: float):
         """Appelé depuis les threads FastAPI après validation et commit MySQL."""
-        if (sensor.tag not in UNITS or UNITS[sensor.tag] != sensor.unit
+        if (not sensor.cloudflare or self.enabled.get(sensor.tag) != sensor.unit
                 or type(value) not in (int, float)
                 or not math.isfinite(value)):
             return
@@ -103,7 +109,7 @@ class Publisher:
                 self.failures = 0
                 if body != data and not self.legacy:
                     self.legacy = True
-                    logger.warning("Cloudflare accepte le format réduit. Alarmes LT607 et PT120 omises jusqu'au redémarrage")
+                    logger.warning("Cloudflare accepte le format réduit. Seule l'alarme PT612 sera transmise jusqu'au redémarrage")
                 if body.keys() - self.verified:
                     await self.verify(client, body)
                 return self.period

@@ -24,7 +24,7 @@ Les deux listes se rejoignent sur le nom court PcVue, par exemple `PT612`. L’�
 | Fichier | Où le modifier | Effet |
 |---|---|---|
 | `windows/emetteur.ini` | PC Windows | Mesures à lire et à envoyer, adresses OPC et unités du CSV local |
-| `parametres.json` | Serveur Linux | Mesures acceptées en base, descriptions, unités, alarmes et courbes |
+| `parametres.json` | Serveur Linux | Mesures acceptées en base, descriptions, unités, alarmes, courbes et publication Cloudflare |
 | `windows/destination.txt` | PC Windows | URL de réception des POST |
 | `liquefacteur.env` | Serveur Linux | Connexion MySQL, port, délais, mode de démonstration et notifications |
 
@@ -52,13 +52,15 @@ Dans `parametres.json`, chaque clé identifie un paramètre à enregistrer, dans
     "alarme": true,
     "seuil_bas": 1.2,
     "tracer": true,
+    "cloudflare": true,
     "decimales": 3
   },
   "PT120": {
     "unite": "bar",
     "description": "Pression mesurée par le transmetteur PT120",
     "alarme": false,
-    "tracer": false
+    "tracer": false,
+    "cloudflare": false
   }
 }
 ```
@@ -66,6 +68,7 @@ Dans `parametres.json`, chaque clé identifie un paramètre à enregistrer, dans
 - Renseigner `unite`, `description`, `alarme` et `tracer` pour chaque repère. Utiliser des noms courts de 1 à 20 caractères, en lettres latines non accentuées, chiffres, tirets ou tirets bas. Le tiret initial et le nom GLOBAL sont réservés. La casse est ignorée.
 - Si `alarme` vaut `true`, indiquer au moins une borne numérique. Omettre la clé `seuil_bas` ou `seuil_haut` non utilisée ou lui donner la valeur `null`. Utiliser le point décimal en JSON. Si `alarme` vaut `false`, les seuils restent inactifs et le capteur ne participe pas au retour commun.
 - Si `tracer` vaut `false`, la valeur courante reste affichée sur l’accueil. L’enregistrement, les alarmes éventuelles et la consultation dans les archives restent disponibles. La courbe des 24 heures est masquée.
+- `cloudflare` est facultatif. Seule la valeur booléenne `true` autorise la publication publique. Avec `false` ou un champ absent, les nouvelles mesures restent locales. Les courbes, les alarmes et l’archivage locaux restent inchangés. Redémarrer le service Linux après modification.
 - `decimales` est facultatif et vaut 2 par défaut. Il règle l’affichage de 0 à 9 décimales. La valeur stockée conserve sa précision.
 
 Pour ajouter une mesure, compléter d’abord le JSON sur Linux, valider le fichier et redémarrer l’application. Ajouter ensuite la ligne correspondante sur Windows et relancer l’émetteur. Pour modifier uniquement un seuil ou une courbe, seule l’application Linux doit être redémarrée. Aligner les unités des deux fichiers sur celles fournies par PcVue. Aucune conversion automatique n’est réalisée.
@@ -128,14 +131,14 @@ La réponse HTTP 200 confirme l’insertion. Le code 400 indique un capteur inco
 
 Le serveur Linux peut transmettre les nouvelles mesures au [tableau de bord public du liquéfacteur](https://remote-dashboard.waterloop-liquefier.workers.dev/liquefier). Le PC Windows conserve son adresse locale et sa configuration. Les mesures et leurs heures de réception publiées sont accessibles sans authentification.
 
-1. Déployer ensemble `liquefacteur_app.py`, `publication.py`, `configuration.py` et `requirements.txt`. Dans le dossier `liquefacteur`, exécuter `../.venv/bin/python3 -m pip install -r requirements.txt` pour installer notamment `httpx`.
+1. Déployer ensemble `liquefacteur_app.py`, `publication.py`, `configuration.py`, `parametres.py` et `requirements.txt`. Dans le fichier `parametres.json` du serveur, ajouter `"cloudflare": true` aux repères à publier en conservant les seuils locaux. Dans le dossier `liquefacteur`, exécuter `../.venv/bin/python3 -m pip install -r requirements.txt` pour installer notamment `httpx`.
 2. Définir `PUBLISH_TOKEN` dans l’environnement du service Linux ou dans son fichier privé `liquefacteur.env`. Le service donne priorité à l’environnement. Garder ce jeton hors du dépôt, du navigateur et du PC Windows. Sans jeton, le serveur journalise un avertissement et poursuit la collecte locale.
 3. Régler si besoin `LIQUEFACTEUR_PUBLISH_SECONDS` dans `liquefacteur.env` entre 1 et 120 secondes. La valeur par défaut est 30. Redémarrer le service Linux et conserver un seul processus.
 4. Après le premier envoi réussi de chaque repère, le serveur relit [les mesures publiques](https://remote-dashboard.waterloop-liquefier.workers.dev/api/liquefier/data) sans jeton. Chercher « Publication Cloudflare vérifiée » dans le journal du service. Le contrôle porte sur les valeurs, la présence de `received_at` et l’état de PT612. Un échec de lecture ne provoque aucune réémission du lot accepté.
 
-Seuls PT612 (bar), LT607 (%) et PT120 (bar) sont transmis. Chaque clé courte contient `value` et, si la surveillance est activée, `alarm`. Le booléen correspond au voyant rouge dès le dépassement d’un seuil dans `parametres.json`, même avant confirmation pour ntfy. **Les seuils livrés sont des exemples et s’appliquent aussi à la publication en mode démonstration.** En l’absence de règle active, PT612 est omis et les autres capteurs concernés sont envoyés comme nombres seuls.
+La configuration fournie active PT612 (bar), LT607 (%) et PT120 (bar). Le serveur vérifie les unités de ces trois repères. Avant d’activer un nouveau repère, vérifier que le Worker accepte son nom et son unité pour éviter le rejet du lot. Chaque clé courte contient `value` et, si la surveillance est activée, `alarm`. Le booléen correspond au voyant rouge dès le dépassement d’un seuil dans `parametres.json`, même avant confirmation pour ntfy. **Les seuils livrés sont des exemples et s’appliquent aussi à la publication en mode démonstration.** En l’absence de règle active, PT612 est omis et les autres capteurs concernés sont envoyés comme nombres seuls.
 
-Si le Worker refuse le lot avec HTTP 400 ou 422, un seul nouvel essai conserve l’alarme PT612 et envoie LT607 et PT120 comme nombres. En cas de succès, ce mode reste actif jusqu’au redémarrage du service et un avertissement indique quelles alarmes sont omises. Pour retenter les trois alarmes après mise à jour du Worker, redémarrer le service.
+Si le Worker refuse le lot avec HTTP 400 ou 422, un seul nouvel essai conserve l’alarme PT612 et envoie les autres mesures comme nombres. En cas de succès, ce mode reste actif jusqu’au redémarrage du service et un avertissement indique quelles alarmes sont omises. Pour retenter les trois alarmes après mise à jour du Worker, redémarrer le service.
 
 La publication fonctionne sans navigateur après validation et écriture MySQL. Un seul envoi a lieu à la fois, avec un délai maximal de 10 secondes par requête. Chaque période regroupe les dernières lectures reçues, même si leur valeur est inchangée. À la cadence actuelle du PC, un nouveau jeu de mesures arrive chaque minute. Aucun envoi à vide ni relecture de l’historique. En cas de panne, les essais sont espacés en tenant compte de `Retry-After`. Une nouvelle lecture remplace celle en attente pour le même repère. Les mesures non transmises sont conservées en mémoire au plus trois minutes, ou moins si `LIQUEFACTEUR_STALE_SECONDS` est inférieur.
 

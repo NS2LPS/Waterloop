@@ -16,6 +16,7 @@ class Sensor:
     low: float | None = None
     high: float | None = None
     digits: int = 2
+    cloudflare: bool = False
 
     def classify(self, value):
         if self.alarm:
@@ -48,13 +49,14 @@ def _sensor(tag, section):
     if not isinstance(section, dict):
         raise ValueError("objet JSON attendu")
     required = {"unite", "description", "alarme", "tracer"}
-    unknown = set(section) - required - {"seuil_bas", "seuil_haut", "decimales"}
+    unknown = set(section) - required - {"seuil_bas", "seuil_haut", "decimales", "cloudflare"}
     if unknown:
         raise ValueError("champ inconnu " + ", ".join(sorted(unknown)))
     for key in ("unite", "description"):
         if not isinstance(section.get(key), str) or not section[key].strip():
             raise ValueError(f"texte obligatoire ({key})")
-    for key in ("alarme", "tracer"):
+    section = {"cloudflare": False, **section}
+    for key in ("alarme", "tracer", "cloudflare"):
         if not isinstance(section.get(key), bool):
             raise ValueError(f"{key} doit valoir true ou false")
     unit = section["unite"].strip()
@@ -71,7 +73,8 @@ def _sensor(tag, section):
     if type(digits) is not int or not 0 <= digits <= 9:
         raise ValueError("decimales doit être un entier de 0 à 9")
     return Sensor(tag, section["description"].strip(), unit, alarm, section["tracer"],
-                  low if alarm else None, high if alarm else None, digits)
+                  low if alarm else None, high if alarm else None, digits,
+                  cloudflare=section["cloudflare"])
 
 
 def load_sensors(path: Path):

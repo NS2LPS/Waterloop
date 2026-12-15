@@ -23,9 +23,9 @@ from stockage import LIVE, COLD, EVENTS, Store, bucket_size
 
 def fixture(**kwargs):
     sensors = {
-        "PT612": Sensor("PT612", "Pression", "bar", True, True, 1.2, 1.6, 3),
-        "LT607": Sensor("LT607", "Niveau", "%", True, True, 20., 80.),
-        "PT120": Sensor("PT120", "Pression", "bar", True, True, 60., 110.)
+        "PT612": Sensor("PT612", "Pression", "bar", True, True, 1.2, 1.6, 3, cloudflare=True),
+        "LT607": Sensor("LT607", "Niveau", "%", True, True, 20., 80., cloudflare=True),
+        "PT120": Sensor("PT120", "Pression", "bar", True, True, 60., 110., cloudflare=True)
     }
     return Settings(sensors=sensors, **kwargs)
 
@@ -215,6 +215,7 @@ class Tests(unittest.TestCase):
             path=Path(tmp)/"parametres.json"
             for changes in (dict(seuil_bas=8),dict(seuil_haut=None),dict(seuil_haut=True),
                             dict(seuil_haut=float("inf")),dict(tracer="oui"),dict(unite=""),
+                            dict(cloudflare="true"),dict(cloudflare=1),dict(cloudflare=None),
                             dict(alarme=0),dict(decimales=10),dict(trace=True)):
                 path.write_text(json.dumps({"L1":{**valid,**changes}}))
                 with self.assertRaisesRegex(ValueError,"L1"):

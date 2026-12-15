@@ -6,6 +6,7 @@
     "seuil_bas": 1.2,
     "seuil_haut": 1.6,
     "tracer": true,
+    "cloudflare": true,
     "decimales": 3
   },
   "LT607": {
@@ -15,6 +16,7 @@
     "seuil_bas": 20.0,
     "seuil_haut": 80.0,
     "tracer": true,
+    "cloudflare": true,
     "decimales": 2
   },
   "PT120": {
@@ -24,6 +26,7 @@
     "seuil_bas": 60.0,
     "seuil_haut": 110.0,
     "tracer": true,
+    "cloudflare": true,
     "decimales": 2
   }
 }
