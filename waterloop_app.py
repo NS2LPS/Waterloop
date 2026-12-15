@@ -190,6 +190,10 @@ NTFY_PRIORITY = settings.ntfy_priority
 
 # Cloudflare dashboard settings. Regenerate waterloop_dashboard_qr.png if DASHBOARD_URL changes.
 DASHBOARD_URL = "https://remote-dashboard.lps-monitoring.workers.dev/waterloop"
+DASHBOARD_QR_URL = app.add_static_file(
+    local_file=BASE_DIR / "waterloop_dashboard_qr.png",
+    url_path="/static/waterloop_dashboard_qr.png",
+)
 CLOUDFLARE_URL = "https://remote-dashboard.lps-monitoring.workers.dev/api/waterloop/data"
 CLOUDFLARE_TOKEN = settings.cloudflare_token
 CLOUDFLARE_PUBLISH_LIST = [
@@ -1534,9 +1538,7 @@ def dashboard_page(request: Request) -> None:
             with ui.element("div").classes("w-full").style("overflow-wrap: anywhere"):
                 dashboard_label = ui.label(tr("phone_dashboard")).classes("inline mr-1")
                 ui.link(DASHBOARD_URL, DASHBOARD_URL, new_tab=True)
-            ui.image(BASE_DIR / "waterloop_dashboard_qr.png").props(
-                f'alt="QR code – {DASHBOARD_URL}"'
-            ).style("width: 164px; max-width: 100%; aspect-ratio: 1")
+                ui.link("(QR code)", DASHBOARD_QR_URL, new_tab=True).classes("ml-1 whitespace-nowrap")
 
     refresh_status()
     refresh_plots()
