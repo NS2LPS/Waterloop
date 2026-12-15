@@ -26,6 +26,7 @@ Typical file roles:
 | File | Purpose |
 | --- | --- |
 | `waterloop_app.py` | Main NiceGUI/FastAPI application, MySQL setup, routes, alarm logic, dashboard, archive logic. |
+| `waterloop_publication.py` | Background publication of selected readings to the public Waterloop dashboard. |
 | `signals.py` | Sensor configuration: declared sensors, units, valid ranges/states, and `SIGNAL_TABLE`. |
 | `sensors.py` | Sensor classes used by `signals.py`: parsing, formatting, validation, alarm messages. |
 | `languages.py` | English/French translation table. |
@@ -37,7 +38,7 @@ Typical file roles:
 
 Runtime settings are loaded from environment variables or from a `.env` file next to `waterloop_app.py`.
 
-All environment variables use the `WATERLOOP_` prefix. For example, the Python setting `db_host` is configured as `WATERLOOP_DB_HOST`.
+Settings use the `WATERLOOP_` prefix. The Cloudflare token also accepts the shared name `PUBLISH_TOKEN`.
 
 The app uses `pydantic-settings`, so values in the real environment override values in `.env`.
 
@@ -155,6 +156,14 @@ WATERLOOP_ALARM_RECOVERY_MINUTES=15
 The pending recovery and continuous-clear start time are stored in MySQL and survive application restarts. If the readings are stale when the app resumes, the delay restarts after all channels have fresh normal readings.
 
 If alarm messages are sensitive, use a private random topic, restrict access, or self-host ntfy.
+
+### Public Waterloop dashboard
+
+Set `WATERLOOP_CLOUDFLARE_TOKEN` or the shared `PUBLISH_TOKEN` in the Waterloop service environment or its private `.env` and restart the service. An absent or blank token disables publication. The app does not load the liquefier's private configuration.
+
+After each successful MySQL commit, the server queues readings listed in `CLOUDFLARE_PUBLISH_LIST`. The current list publishes primary temperature (T1, °C), secondary temperature (T2, °C) and primary pressure (P1, bar). Each reading includes the original numeric value and the instantaneous LED alarm flag. An out-of-range reading sets `alarm` to `true` even before the local alarm is confirmed. The Worker requires an alarm flag, so the app skips mappings without monitoring or with incompatible units.
+
+Every `WATERLOOP_CLOUDFLARE_PUBLISH_SECONDS` (default 30, range 1–120), one background task posts the latest new reading per key to `https://remote-dashboard.lps-monitoring.workers.dev/api/waterloop/data`. This endpoint exposes the published measurements publicly. The first successful write for each key is checked by a public GET. Transient failures trigger backoff. Pending readings expire after three minutes and are lost on restart. No browser is required.
 
 ## MySQL setup
 

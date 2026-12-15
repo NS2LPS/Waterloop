@@ -17,7 +17,7 @@ from mysql.connector.connection import MySQLConnection
 from mysql.connector import Error as MySQLError
 
 from fastapi import HTTPException, Request
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from nicegui import ui, app
 
@@ -27,6 +27,7 @@ from archive_plot import (
 
 # Sensors and signals
 from signals import SIGNAL_TABLE
+from waterloop_publication import WaterloopPublisher
 
 # Translation table
 from languages import translate
@@ -72,6 +73,11 @@ class Settings(BaseSettings):
     archive_batch_size: int = 10_000
 
     api_token: Optional[str] = None
+    cloudflare_token: Optional[SecretStr] = Field(
+        default=None, repr=False, exclude=True,
+        validation_alias=AliasChoices("WATERLOOP_CLOUDFLARE_TOKEN", "PUBLISH_TOKEN"),
+    )
+    cloudflare_publish_seconds: int = Field(default=30, ge=1, le=120)
 
     ntfy_server: str = "https://ntfy.sh"
     ntfy_topic: Optional[str] = None
@@ -182,6 +188,18 @@ NTFY_SERVER = settings.ntfy_server
 NTFY_TOPIC = settings.ntfy_topic
 NTFY_PRIORITY = settings.ntfy_priority
 
+# Cloudflare dashboard settings
+DASHBOARD_URL = "https://remote-dashboard.lps-monitoring.workers.dev/waterloop"
+CLOUDFLARE_URL = "https://remote-dashboard.lps-monitoring.workers.dev/api/waterloop/data"
+CLOUDFLARE_TOKEN = settings.cloudflare_token
+CLOUDFLARE_PUBLISH_LIST = [
+    ("primary_temperature_1", "T1"),
+    ("secondary_temperature_1", "T2"),
+    ("primary_pressure_1", "P1"),
+]
+cloudflare = WaterloopPublisher(
+    CLOUDFLARE_URL, CLOUDFLARE_TOKEN, settings.cloudflare_publish_seconds,
+)
 
 # ---------------------------------------------------------------------
 # Database setup
@@ -833,6 +851,7 @@ def check_for_alarm_in_transaction(
     sensor_name: str,
     value_str: str,
     timestamp: int,
+    alarm_state: Optional[int],
 ) -> Optional[int]:
     """Update latest sensor state and detect alarm transitions.
 
@@ -844,15 +863,8 @@ def check_for_alarm_in_transaction(
     Returns:
         transition code when an alarm transition occurred, otherwise None.
     """
-    sensor = SIGNAL_TABLE[sensor_name]
-
-    is_alarm_sensor = sensor_name in STATUS_LEDS
-
-    if is_alarm_sensor:
-        value = sensor.value(value_str)
-        new_state: int = sensor.validate(value)
-    else:
-        new_state = 0
+    is_alarm_sensor = alarm_state is not None
+    new_state = alarm_state if is_alarm_sensor else 0
 
     cursor.execute(
         """
@@ -953,13 +965,15 @@ def post_sensor_reading(payload: SensorReadingIn, request: Request) -> dict[str,
             detail=str(exc),
         ) from exc
 
+    # Share the instantaneous LED state, even before an alarm event is confirmed.
+    alarm_state = sensor.validate(value) if payload.sensor in STATUS_LEDS else None
     timestamp = int(datetime.now(tz=LOCAL_TZ).timestamp())
     transition: Optional[int] = None
 
     try:
         with db_connection() as connection:
             with closing(connection.cursor()) as cursor:
-                tracks_recovery = NTFY_TOPIC is not None and payload.sensor in STATUS_LEDS
+                tracks_recovery = NTFY_TOPIC is not None and alarm_state is not None
                 if tracks_recovery:
                     # Always take the global lock before individual sensor locks.
                     lock_alarm_notification_state(cursor)
@@ -976,6 +990,7 @@ def post_sensor_reading(payload: SensorReadingIn, request: Request) -> dict[str,
                     sensor_name=payload.sensor,
                     value_str=payload.value,
                     timestamp=timestamp,
+                    alarm_state=alarm_state,
                 )
                 if tracks_recovery:
                     update_alarm_recovery_state(cursor, timestamp)
@@ -985,6 +1000,9 @@ def post_sensor_reading(payload: SensorReadingIn, request: Request) -> dict[str,
             status_code=503,
             detail="Could not store sensor reading or alarm state",
         ) from exc
+
+    # db_connection has committed. No network I/O on the ingestion thread.
+    cloudflare.submit(payload.sensor, value, alarm_state)
 
     if transition is not None:
         start_alarm_notification_thread(
@@ -1433,8 +1451,9 @@ def dashboard_page(request: Request) -> None:
         alarms_button.update()
         archive_button.text = tr("archive")
         archive_button.update()
-        ntfy_label.text = tr("phone_registration").format(NTFY_TOPIC=NTFY_TOPIC)
-        ntfy_label.update()
+        if ntfy_label is not None:
+            ntfy_label.set_text(tr("phone_registration").format(NTFY_TOPIC=NTFY_TOPIC))
+        dashboard_label.set_text(tr("phone_dashboard"))
         refresh_status()
         refresh_plots()
 
@@ -1506,9 +1525,14 @@ def dashboard_page(request: Request) -> None:
         with ui.row().classes("w-full items-end gap-3"):
             alarms_button = ui.button(tr("alarms"), on_click=lambda: ui.navigate.to("/alarms"))
             archive_button = ui.button(tr("archive"), on_click=lambda: ui.navigate.to("/archive"))
-        if NTFY_TOPIC is not None:
-            ui.separator()
-            ntfy_label = ui.label(tr("phone_registration").format(NTFY_TOPIC=NTFY_TOPIC)).classes("text-sm text-gray-600")
+        ui.separator()
+        with ui.column().classes("w-full gap-1 text-sm text-gray-600"):
+            ntfy_label = None
+            if NTFY_TOPIC is not None:
+                ntfy_label = ui.label(tr("phone_registration").format(NTFY_TOPIC=NTFY_TOPIC))
+            with ui.element("div").classes("w-full").style("overflow-wrap: anywhere"):
+                dashboard_label = ui.label(tr("phone_dashboard")).classes("inline mr-1")
+                ui.link(DASHBOARD_URL, DASHBOARD_URL, new_tab=True)
 
     refresh_status()
     refresh_plots()
@@ -2249,9 +2273,12 @@ def startup() -> None:
     refresh_sensor_description_table()
     archive_old_rows_if_due(force=True)
     start_alarm_recovery_monitor()
-    
+    cloudflare.start(CLOUDFLARE_PUBLISH_LIST, SIGNAL_TABLE, STATUS_LEDS)
+
+
 app.on_startup(startup)
 app.on_shutdown(stop_alarm_recovery_monitor)
+app.on_shutdown(cloudflare.stop)
 
 if __name__ in {"__main__", "__mp_main__"}:
     ui.run(

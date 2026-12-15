@@ -11,8 +11,8 @@ dependencies:
       - fastapi
       - uvicorn
       - requests
+      - httpx>=0.27,<1
       - asyncua
       - mysql-connector-python>=9.2
       - pydantic-settings 
       - python-dotenv
-      
