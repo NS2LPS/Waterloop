@@ -4,29 +4,29 @@
     "description": "Pression Dewar 1000L",
     "alarme": true,
     "seuil_bas": 1.2,
-    "seuil_haut": 1.6,
+    "seuil_haut": 1.5,
     "tracer": true,
     "cloudflare": true,
-    "decimales": 3
+    "decimales": 2
   },
   "LT607": {
     "unite": "%",
     "description": "Niveau",
     "alarme": true,
-    "seuil_bas": 20.0,
-    "seuil_haut": 80.0,
+    "seuil_bas": 27.0,
+    "seuil_haut": 65.0,
     "tracer": true,
     "cloudflare": true,
-    "decimales": 2
+    "decimales": 1
   },
   "PT120": {
     "unite": "bar",
     "description": "Pression cadre",
     "alarme": true,
-    "seuil_bas": 60.0,
-    "seuil_haut": 110.0,
+    "seuil_bas": 35.0,
+    "seuil_haut": 180.0,
     "tracer": true,
     "cloudflare": true,
-    "decimales": 2
+    "decimales": 1
   }
 }
